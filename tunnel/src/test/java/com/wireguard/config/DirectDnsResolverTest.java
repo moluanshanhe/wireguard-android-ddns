@@ -144,7 +144,9 @@ public class DirectDnsResolverTest {
         assertEquals("223.5.5.5", servers.get(0).toString());
         assertEquals("119.29.29.29:5353", servers.get(1).toString());
         assertEquals(5353, servers.get(1).getPort());
-        assertEquals("[2400:3200:baba::1]:5353", servers.get(3).toString());
+        assertEquals(InetAddress.getByName("2400:3200:baba::1"), servers.get(3).getAddress());
+        assertEquals(5353, servers.get(3).getPort());
+        assertEquals("[" + InetAddress.getByName("2400:3200:baba::1").getHostAddress() + "]:5353", servers.get(3).toString());
     }
 
     @Test(expected = ParseException.class)
@@ -160,6 +162,8 @@ public class DirectDnsResolverTest {
 
         final InetEndpoint v6 = InetEndpoint.parse("[2001:db8::1]:51820");
         assertTrue(v6.isResolved());
+        assertEquals("[2001:db8::1]:51820", v6.toString());
+        assertEquals(v6, v6.resolveFresh().orElseThrow());
         assertEquals("2001:db8::1", InetEndpoint.extractHost("[2001:db8::1]:51820"));
         assertEquals("192.0.2.1", InetEndpoint.extractHost("192.0.2.1:51820"));
     }

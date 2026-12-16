@@ -46,13 +46,19 @@ public final class InetEndpoint {
         }
         if (uri.getPort() < 0 || uri.getPort() > 65535)
             throw new ParseException(InetEndpoint.class, endpoint, "Missing/invalid port number");
+        final String rawHost = uri.getHost();
+        if (rawHost == null || rawHost.isEmpty())
+            throw new ParseException(InetEndpoint.class, endpoint, "Missing host");
+        final String unbracketedHost = rawHost.startsWith("[") && rawHost.endsWith("]") && rawHost.length() > 2
+                ? rawHost.substring(1, rawHost.length() - 1)
+                : rawHost;
         try {
-            InetAddresses.parse(uri.getHost());
-            // Parsing ths host as a numeric address worked, so we don't need to do DNS lookups.
-            return new InetEndpoint(uri.getHost(), true, uri.getPort());
+            InetAddresses.parse(unbracketedHost);
+            // Parsing the host as a numeric address worked, so we don't need to do DNS lookups.
+            return new InetEndpoint(unbracketedHost, true, uri.getPort());
         } catch (final ParseException ignored) {
             // Failed to parse the host as a numeric address, so it must be a DNS hostname/FQDN.
-            return new InetEndpoint(uri.getHost(), false, uri.getPort());
+            return new InetEndpoint(unbracketedHost, false, uri.getPort());
         }
     }
 
