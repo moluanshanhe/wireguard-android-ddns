@@ -14,6 +14,7 @@ import com.wireguard.android.backend.Tunnel.State;
 import com.wireguard.android.util.RootShell;
 import com.wireguard.android.util.ToolsInstaller;
 import com.wireguard.config.Config;
+import com.wireguard.config.InetEndpoint;
 import com.wireguard.crypto.Key;
 import com.wireguard.util.NonNullForAll;
 
@@ -31,6 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import androidx.annotation.Nullable;
 
@@ -41,10 +43,12 @@ import androidx.annotation.Nullable;
 
 @NonNullForAll
 public final class WgQuickBackend implements Backend {
+    private static final int DNS_RESOLUTION_RETRIES = 10;
     private static final String TAG = "WireGuard/WgQuickBackend";
     private final File localTemporaryDir;
     private final RootShell rootShell;
     private final Map<Tunnel, Config> runningConfigs = new HashMap<>();
+    private final Map<Tunnel, Map<Key, InetEndpoint>> runningResolvedEndpoints = new ConcurrentHashMap<>();
     private final ToolsInstaller toolsInstaller;
     private boolean multipleTunnels;
 
@@ -89,12 +93,19 @@ public final class WgQuickBackend implements Backend {
         } catch (final Exception ignored) {
             return stats;
         }
+        final Map<Key, InetEndpoint> resolvedMap = runningResolvedEndpoints.get(tunnel);
         for (final String line : output) {
             final String[] parts = line.split("\\t");
             if (parts.length != 8)
                 continue;
             try {
-                stats.add(Key.fromBase64(parts[0]), Long.parseLong(parts[5]), Long.parseLong(parts[6]), Long.parseLong(parts[4]) * 1000);
+                final Key key = Key.fromBase64(parts[0]);
+                String endpoint = parts[2];
+                if (endpoint.isEmpty() || "(none)".equals(endpoint)) {
+                    final InetEndpoint fallback = resolvedMap != null ? resolvedMap.get(key) : null;
+                    endpoint = fallback != null ? fallback.toString() : null;
+                }
+                stats.add(key, Long.parseLong(parts[5]), Long.parseLong(parts[6]), Long.parseLong(parts[4]) * 1000, endpoint);
             } catch (final Exception ignored) {
             }
         }
@@ -182,9 +193,16 @@ public final class WgQuickBackend implements Backend {
 
         Objects.requireNonNull(config, "Trying to set state up with a null config");
 
+        final Map<Key, InetEndpoint> resolvedEndpoints = state == State.UP
+                ? GoBackend.resolvePeerEndpoints(config, DNS_RESOLUTION_RETRIES, TAG)
+                : Collections.emptyMap();
+
         final File tempFile = new File(localTemporaryDir, tunnel.getName() + ".conf");
         try (final FileOutputStream stream = new FileOutputStream(tempFile, false)) {
-            stream.write(config.toWgQuickString().getBytes(StandardCharsets.UTF_8));
+            final String wgQuickConfig = state == State.UP
+                    ? config.toWgQuickString(resolvedEndpoints)
+                    : config.toWgQuickString();
+            stream.write(wgQuickConfig.getBytes(StandardCharsets.UTF_8));
         }
         String command = String.format("wg-quick %s '%s'",
                 state.toString().toLowerCase(Locale.ENGLISH), tempFile.getAbsolutePath());
@@ -196,10 +214,13 @@ public final class WgQuickBackend implements Backend {
         if (result != 0)
             throw new BackendException(Reason.WG_QUICK_CONFIG_ERROR_CODE, result);
 
-        if (state == State.UP)
+        if (state == State.UP) {
             runningConfigs.put(tunnel, config);
-        else
+            runningResolvedEndpoints.put(tunnel, resolvedEndpoints);
+        } else {
             runningConfigs.remove(tunnel);
+            runningResolvedEndpoints.remove(tunnel);
+        }
 
         tunnel.onStateChange(state);
     }

@@ -27,6 +27,7 @@ import com.wireguard.android.util.RootShell
 import com.wireguard.android.util.ToolsInstaller
 import com.wireguard.android.util.UserKnobs
 import com.wireguard.android.util.applicationScope
+import com.wireguard.config.DirectDnsResolver
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +63,15 @@ class Application : android.app.Application() {
     }
 
     private suspend fun determineBackend(): Backend {
+        DirectDnsResolver.setDnsServers(DirectDnsResolver.parseDnsServersOrDefault(UserKnobs.endpointDnsServers.first()))
+        DirectDnsResolver.setPreferIpv6(UserKnobs.endpointPreferIpv6.first())
+        UserKnobs.endpointDnsServers.onEach {
+            DirectDnsResolver.setDnsServers(DirectDnsResolver.parseDnsServersOrDefault(it))
+        }.launchIn(coroutineScope)
+        UserKnobs.endpointPreferIpv6.onEach {
+            DirectDnsResolver.setPreferIpv6(it)
+        }.launchIn(coroutineScope)
+
         var backend: Backend? = null
         if (UserKnobs.enableKernelModule.first() && WgQuickBackend.hasKernelSupport()) {
             try {

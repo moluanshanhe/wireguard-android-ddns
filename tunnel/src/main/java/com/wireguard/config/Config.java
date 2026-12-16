@@ -8,6 +8,7 @@ package com.wireguard.config;
 import com.wireguard.config.BadConfigException.Location;
 import com.wireguard.config.BadConfigException.Reason;
 import com.wireguard.config.BadConfigException.Section;
+import com.wireguard.crypto.Key;
 import com.wireguard.util.NonNullForAll;
 
 import java.io.BufferedReader;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import androidx.annotation.Nullable;
@@ -161,10 +163,18 @@ public final class Config {
      * @return the {@code Config} represented as one [Interface] and zero or more [Peer] sections
      */
     public String toWgQuickString() {
+        return toWgQuickString(Collections.emptyMap());
+    }
+
+    /**
+     * Converts the {@code Config} into a {@code wg-quick} configuration string, using any
+     * pre-resolved peer endpoints provided in {@code resolvedEndpoints}.
+     */
+    public String toWgQuickString(final Map<Key, InetEndpoint> resolvedEndpoints) {
         final StringBuilder sb = new StringBuilder();
         sb.append("[Interface]\n").append(interfaze.toWgQuickString());
         for (final Peer peer : peers)
-            sb.append("\n[Peer]\n").append(peer.toWgQuickString());
+            sb.append("\n[Peer]\n").append(peer.toWgQuickString(resolvedEndpoints.get(peer.getPublicKey())));
         return sb.toString();
     }
 
@@ -174,11 +184,19 @@ public final class Config {
      * @return the {@code Config} represented as a series of "key=value" lines
      */
     public String toWgUserspaceString() {
+        return toWgUserspaceString(Collections.emptyMap());
+    }
+
+    /**
+     * Serializes the {@code Config} for use with the WireGuard cross-platform userspace API,
+     * using pre-resolved peer endpoints from {@code resolvedEndpoints}.
+     */
+    public String toWgUserspaceString(final Map<Key, InetEndpoint> resolvedEndpoints) {
         final StringBuilder sb = new StringBuilder();
         sb.append(interfaze.toWgUserspaceString());
         sb.append("replace_peers=true\n");
         for (final Peer peer : peers)
-            sb.append(peer.toWgUserspaceString());
+            sb.append(peer.toWgUserspaceString(resolvedEndpoints.get(peer.getPublicKey())));
         return sb.toString();
     }
 

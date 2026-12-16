@@ -11,9 +11,11 @@ import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.commit
 import androidx.lifecycle.lifecycleScope
+import androidx.preference.EditTextPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import com.wireguard.android.Application
@@ -22,6 +24,8 @@ import com.wireguard.android.R
 import com.wireguard.android.backend.WgQuickBackend
 import com.wireguard.android.preference.PreferencesPreferenceDataStore
 import com.wireguard.android.util.AdminKnobs
+import com.wireguard.config.DirectDnsResolver
+import com.wireguard.config.ParseException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,7 +64,36 @@ class SettingsActivity : AppCompatActivity() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, key: String?) {
             preferenceManager.preferenceDataStore = PreferencesPreferenceDataStore(lifecycleScope, Application.getPreferencesDataStore())
             addPreferencesFromResource(R.xml.preferences)
-            preferenceScreen.initialExpandedChildrenCount = 5
+            preferenceScreen.initialExpandedChildrenCount = 7
+
+            preferenceManager.findPreference<EditTextPreference>("endpoint_dns_servers")?.apply {
+                summaryProvider = Preference.SummaryProvider<EditTextPreference> { pref ->
+                    val current = pref.text?.trim()
+                    if (current.isNullOrEmpty()) {
+                        getString(R.string.endpoint_dns_servers_summary_default, DirectDnsResolver.DEFAULT_DNS_SERVERS_CSV)
+                    } else {
+                        current
+                    }
+                }
+                setOnPreferenceChangeListener { _, newValue ->
+                    val text = (newValue as? String)?.trim().orEmpty()
+                    if (text.isEmpty()) {
+                        true
+                    } else {
+                        try {
+                            DirectDnsResolver.parseDnsServers(text)
+                            true
+                        } catch (e: ParseException) {
+                            Toast.makeText(
+                                requireContext(),
+                                getString(R.string.endpoint_dns_servers_invalid, e.text),
+                                Toast.LENGTH_LONG
+                            ).show()
+                            false
+                        }
+                    }
+                }
+            }
 
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || QuickTileService.isAdded) {
                 val quickTile = preferenceManager.findPreference<Preference>("quick_tile")

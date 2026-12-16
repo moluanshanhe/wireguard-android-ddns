@@ -21,6 +21,20 @@
         android:singleLineTitle="false"
         android:summary="@string/log_viewer_pref_summary"
         android:title="@string/log_viewer_pref_title" />
+    <EditTextPreference
+        android:defaultValue="223.5.5.5, 119.29.29.29"
+        android:dialogMessage="@string/endpoint_dns_servers_dialog_message"
+        android:dialogTitle="@string/endpoint_dns_servers_title"
+        android:key="endpoint_dns_servers"
+        android:singleLineTitle="false"
+        android:title="@string/endpoint_dns_servers_title" />
+    <CheckBoxPreference
+        android:defaultValue="false"
+        android:key="endpoint_prefer_ipv6"
+        android:singleLineTitle="false"
+        android:summaryOff="@string/endpoint_prefer_ipv6_summary_off"
+        android:summaryOn="@string/endpoint_prefer_ipv6_summary_on"
+        android:title="@string/endpoint_prefer_ipv6_title" />
     <CheckBoxPreference
         android:defaultValue="false"
         android:key="dark_theme"

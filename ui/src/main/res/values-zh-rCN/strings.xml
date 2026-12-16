@@ -243,4 +243,12 @@
     <string name="biometric_prompt_private_key_title">查看私钥前需要通过认证</string>
     <string name="biometric_auth_error">认证失败</string>
     <string name="biometric_auth_error_reason">认证失败：%s</string>
+    <string name="resolved_endpoint">解析到的 IP</string>
+    <string name="endpoint_dns_servers_title">对端域名内置 DNS</string>
+    <string name="endpoint_dns_servers_summary_default">默认：%s</string>
+    <string name="endpoint_dns_servers_dialog_message">输入用逗号分隔的 DNS 服务器 IP 地址（如 223.5.5.5, 119.29.29.29 或 [2400:3200::1]:53）。每次连接时直连查询且不缓存，完全绕过设备 DNS 缓存；留空将恢复默认设置。</string>
+    <string name="endpoint_dns_servers_invalid">无效的 DNS 服务器 IP 地址：“%s”</string>
+    <string name="endpoint_prefer_ipv6_title">对端域名优先解析 IPv6</string>
+    <string name="endpoint_prefer_ipv6_summary_off">优先解析 IPv4（A 记录），无结果时自动回退 IPv6（AAAA 记录）</string>
+    <string name="endpoint_prefer_ipv6_summary_on">优先解析 IPv6（AAAA 记录），无结果时自动回退 IPv4（A 记录）</string>
 </resources>

@@ -21,6 +21,7 @@ import com.wireguard.android.databinding.TunnelDetailFragmentBinding
 import com.wireguard.android.databinding.TunnelDetailPeerBinding
 import com.wireguard.android.model.ObservableTunnel
 import com.wireguard.android.util.QuantityFormatter
+import com.wireguard.config.InetEndpoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -76,17 +77,21 @@ class TunnelDetailFragment : BaseFragment(), MenuProvider {
         binding.tunnel = newTunnel
         if (newTunnel == null) {
             binding.config = null
+            lastState = Tunnel.State.TOGGLE
+            lifecycleScope.launch { updateStats() }
         } else {
+            lastState = Tunnel.State.TOGGLE
             lifecycleScope.launch {
                 try {
                     binding.config = newTunnel.getConfigAsync()
+                    binding.executePendingBindings()
+                    lastState = Tunnel.State.TOGGLE
+                    updateStats()
                 } catch (_: Throwable) {
                     binding.config = null
                 }
             }
         }
-        lastState = Tunnel.State.TOGGLE
-        lifecycleScope.launch { updateStats() }
     }
 
     override fun onStop() {
@@ -115,6 +120,22 @@ class TunnelDetailFragment : BaseFragment(), MenuProvider {
                     ?: continue
                 val publicKey = peer.item!!.publicKey
                 val peerStats = statistics.peer(publicKey)
+                val resolvedEndpoint = peerStats?.endpoint
+                val configuredEndpoint = peer.item!!.endpoint.orElse(null)
+                if (state == Tunnel.State.UP && !resolvedEndpoint.isNullOrEmpty() &&
+                    (configuredEndpoint == null || !configuredEndpoint.isResolved || resolvedEndpoint != configuredEndpoint.toString())
+                ) {
+                    val resolvedHost = InetEndpoint.extractHost(resolvedEndpoint)
+                    val samePort = configuredEndpoint != null &&
+                        (resolvedEndpoint == "$resolvedHost:${configuredEndpoint.port}" ||
+                            resolvedEndpoint == "[$resolvedHost]:${configuredEndpoint.port}")
+                    peer.resolvedEndpointText.text = if (samePort) resolvedHost else resolvedEndpoint
+                    peer.resolvedEndpointLabel.visibility = View.VISIBLE
+                    peer.resolvedEndpointText.visibility = View.VISIBLE
+                } else {
+                    peer.resolvedEndpointLabel.visibility = View.GONE
+                    peer.resolvedEndpointText.visibility = View.GONE
+                }
                 if (peerStats == null || (peerStats.rxBytes == 0L && peerStats.txBytes == 0L)) {
                     peer.transferLabel.visibility = View.GONE
                     peer.transferText.visibility = View.GONE
@@ -140,6 +161,8 @@ class TunnelDetailFragment : BaseFragment(), MenuProvider {
             for (i in 0 until binding.peersLayout.childCount) {
                 val peer: TunnelDetailPeerBinding = DataBindingUtil.getBinding(binding.peersLayout.getChildAt(i))
                     ?: continue
+                peer.resolvedEndpointLabel.visibility = View.GONE
+                peer.resolvedEndpointText.visibility = View.GONE
                 peer.transferLabel.visibility = View.GONE
                 peer.transferText.visibility = View.GONE
                 peer.latestHandshakeLabel.visibility = View.GONE

@@ -13,6 +13,7 @@ import com.wireguard.android.backend.Tunnel
 import com.wireguard.android.databinding.Keyed
 import com.wireguard.android.util.applicationScope
 import com.wireguard.config.Config
+import com.wireguard.config.InetEndpoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,6 +59,7 @@ class ObservableTunnel internal constructor(
         if (state != Tunnel.State.UP) onStatisticsChanged(null)
         this.state = state
         notifyPropertyChanged(BR.state)
+        updateResolvedEndpointsSummary()
         return state
     }
 
@@ -101,6 +103,7 @@ class ObservableTunnel internal constructor(
     fun onConfigChanged(config: Config?): Config? {
         this.config = config
         notifyPropertyChanged(BR.config)
+        updateResolvedEndpointsSummary()
         return config
     }
 
@@ -133,7 +136,40 @@ class ObservableTunnel internal constructor(
     fun onStatisticsChanged(statistics: Statistics?): Statistics? {
         this.statistics = statistics
         notifyPropertyChanged(BR.statistics)
+        updateResolvedEndpointsSummary()
         return statistics
+    }
+
+    @get:Bindable
+    var resolvedEndpointsSummary: String? = null
+        private set
+
+    private fun updateResolvedEndpointsSummary() {
+        val currentStats = statistics
+        val summary = if (state != Tunnel.State.UP || currentStats == null) {
+            null
+        } else {
+            val currentConfig = config
+            val resolvedIps = if (currentConfig != null) {
+                currentConfig.peers.mapNotNull { peer ->
+                    val configured = peer.endpoint.orElse(null)
+                    if (configured != null && !configured.isResolved) {
+                        currentStats.peer(peer.publicKey)?.endpoint?.let { InetEndpoint.extractHost(it) }
+                    } else {
+                        null
+                    }
+                }
+            } else {
+                currentStats.peers().mapNotNull { key ->
+                    currentStats.peer(key)?.endpoint?.let { InetEndpoint.extractHost(it) }
+                }
+            }.distinct().filter { it.isNotEmpty() }
+            if (resolvedIps.isEmpty()) null else resolvedIps.joinToString(", ")
+        }
+        if (summary != resolvedEndpointsSummary) {
+            resolvedEndpointsSummary = summary
+            notifyPropertyChanged(BR.resolvedEndpointsSummary)
+        }
     }
 
 

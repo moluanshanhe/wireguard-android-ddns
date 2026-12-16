@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.wireguard.android.Application
+import com.wireguard.config.DirectDnsResolver
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -118,4 +119,16 @@ object UserKnobs {
                 it[UPDATER_NEWER_VERSION_CONSENTED] = newerVersionConsented
         }
     }
+
+    private val ENDPOINT_DNS_SERVERS = stringPreferencesKey("endpoint_dns_servers")
+    val endpointDnsServers: Flow<String>
+        get() = Application.getPreferencesDataStore().data.map {
+            it[ENDPOINT_DNS_SERVERS] ?: DirectDnsResolver.DEFAULT_DNS_SERVERS_CSV
+        }
+
+    private val ENDPOINT_PREFER_IPV6 = booleanPreferencesKey("endpoint_prefer_ipv6")
+    val endpointPreferIpv6: Flow<Boolean>
+        get() = Application.getPreferencesDataStore().data.map {
+            it[ENDPOINT_PREFER_IPV6] ?: false
+        }
 }

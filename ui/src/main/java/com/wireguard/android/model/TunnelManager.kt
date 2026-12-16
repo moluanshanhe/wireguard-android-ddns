@@ -117,6 +117,17 @@ class TunnelManager(private val configStore: ConfigStore) : BaseObservable() {
                 lastUsedTunnel = tunnelMap[lastUsedName]
             haveLoaded = true
             restoreState(true)
+            for (tunnel in tunnelMap) {
+                if (tunnel.state == Tunnel.State.UP) {
+                    launch {
+                        try {
+                            tunnel.getConfigAsync()
+                            getTunnelStatistics(tunnel)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+            }
             tunnels.complete(tunnelMap)
         }
     }
@@ -125,8 +136,19 @@ class TunnelManager(private val configStore: ConfigStore) : BaseObservable() {
         applicationScope.launch {
             try {
                 val running = withContext(Dispatchers.IO) { getBackend().runningTunnelNames }
-                for (tunnel in tunnelMap)
-                    tunnel.onStateChanged(if (running.contains(tunnel.name)) Tunnel.State.UP else Tunnel.State.DOWN)
+                for (tunnel in tunnelMap) {
+                    val newState = if (running.contains(tunnel.name)) Tunnel.State.UP else Tunnel.State.DOWN
+                    tunnel.onStateChanged(newState)
+                    if (newState == Tunnel.State.UP) {
+                        launch {
+                            try {
+                                tunnel.getConfigAsync()
+                                getTunnelStatistics(tunnel)
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }
+                }
             } catch (e: Throwable) {
                 Log.e(TAG, Log.getStackTraceString(e))
             }
@@ -205,6 +227,12 @@ class TunnelManager(private val configStore: ConfigStore) : BaseObservable() {
             throwable = e
         }
         tunnel.onStateChanged(newState)
+        if (newState == Tunnel.State.UP) {
+            try {
+                getTunnelStatistics(tunnel)
+            } catch (_: Throwable) {
+            }
+        }
         saveState()
         if (throwable != null)
             throw throwable

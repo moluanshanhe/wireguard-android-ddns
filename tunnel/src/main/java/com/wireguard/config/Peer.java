@@ -174,10 +174,21 @@ public final class Peer {
      * @return the {@code Peer} represented as a series of "Key = Value" lines
      */
     public String toWgQuickString() {
+        return toWgQuickString(null);
+    }
+
+    /**
+     * Converts the {@code Peer} into a {@code wg-quick} configuration block, optionally
+     * substituting a freshly resolved endpoint.
+     */
+    public String toWgQuickString(@Nullable final InetEndpoint resolvedEndpointOverride) {
         final StringBuilder sb = new StringBuilder();
         if (!allowedIps.isEmpty())
             sb.append("AllowedIPs = ").append(Attribute.join(allowedIps)).append('\n');
-        endpoint.ifPresent(ep -> sb.append("Endpoint = ").append(ep).append('\n'));
+        if (resolvedEndpointOverride != null)
+            sb.append("Endpoint = ").append(resolvedEndpointOverride).append('\n');
+        else
+            endpoint.ifPresent(ep -> sb.append("Endpoint = ").append(ep).append('\n'));
         persistentKeepalive.ifPresent(pk -> sb.append("PersistentKeepalive = ").append(pk).append('\n'));
         preSharedKey.ifPresent(psk -> sb.append("PreSharedKey = ").append(psk.toBase64()).append('\n'));
         sb.append("PublicKey = ").append(publicKey.toBase64()).append('\n');
@@ -191,12 +202,23 @@ public final class Peer {
      * @return the {@code Peer} represented as a series of "key=value" lines
      */
     public String toWgUserspaceString() {
+        return toWgUserspaceString(null);
+    }
+
+    /**
+     * Serializes the {@code Peer} for use with the WireGuard cross-platform userspace API,
+     * optionally using a pre-resolved endpoint without triggering another DNS lookup.
+     */
+    public String toWgUserspaceString(@Nullable final InetEndpoint resolvedEndpointOverride) {
         final StringBuilder sb = new StringBuilder();
         // The order here is important: public_key signifies the beginning of a new peer.
         sb.append("public_key=").append(publicKey.toHex()).append('\n');
         for (final InetNetwork allowedIp : allowedIps)
             sb.append("allowed_ip=").append(allowedIp).append('\n');
-        endpoint.flatMap(InetEndpoint::getResolved).ifPresent(ep -> sb.append("endpoint=").append(ep).append('\n'));
+        if (resolvedEndpointOverride != null)
+            sb.append("endpoint=").append(resolvedEndpointOverride).append('\n');
+        else
+            endpoint.flatMap(InetEndpoint::getResolved).ifPresent(ep -> sb.append("endpoint=").append(ep).append('\n'));
         persistentKeepalive.ifPresent(pk -> sb.append("persistent_keepalive_interval=").append(pk).append('\n'));
         preSharedKey.ifPresent(psk -> sb.append("preshared_key=").append(psk.toHex()).append('\n'));
         return sb.toString();

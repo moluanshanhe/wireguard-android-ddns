@@ -7,17 +7,12 @@ package com.wireguard.config;
 
 import com.wireguard.util.NonNullForAll;
 
-import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.regex.Pattern;
-
-import androidx.annotation.Nullable;
 
 
 /**
@@ -32,10 +27,7 @@ public final class InetEndpoint {
 
     private final String host;
     private final boolean isResolved;
-    private final Object lock = new Object();
     private final int port;
-    private Instant lastResolution = Instant.EPOCH;
-    @Nullable private InetEndpoint resolved;
 
     private InetEndpoint(final String host, final boolean isResolved, final int port) {
         this.host = host;
@@ -80,37 +72,55 @@ public final class InetEndpoint {
         return port;
     }
 
+    public boolean isResolved() {
+        return isResolved;
+    }
+
     /**
-     * Generate an {@code InetEndpoint} instance with the same port and the host resolved using DNS
-     * to a numeric address. If the host is already numeric, the existing instance may be returned.
-     * Because this function may perform network I/O, it must not be called from the main thread.
+     * Extracts the raw IP address or hostname from an endpoint string such as {@code 1.2.3.4:51820}
+     * or {@code [2001:db8::1]:51820}.
+     */
+    public static String extractHost(final String endpoint) {
+        final String trimmed = endpoint.trim();
+        if (trimmed.startsWith("[")) {
+            final int closeBracket = trimmed.indexOf(']');
+            if (closeBracket > 1)
+                return trimmed.substring(1, closeBracket);
+        }
+        final int firstColon = trimmed.indexOf(':');
+        final int lastColon = trimmed.lastIndexOf(':');
+        if (firstColon != -1 && firstColon == lastColon)
+            return trimmed.substring(0, firstColon);
+        return trimmed;
+    }
+
+    /**
+     * Generate a freshly resolved {@code InetEndpoint} using {@link DirectDnsResolver} with zero
+     * caching. Because this function may perform network I/O, it must not be called from the main thread.
+     *
+     * @return the freshly resolved endpoint, or {@link Optional#empty()}
+     */
+    public Optional<InetEndpoint> resolveFresh() {
+        if (isResolved)
+            return Optional.of(this);
+        try {
+            final InetAddress address = DirectDnsResolver.resolve(host);
+            return Optional.of(new InetEndpoint(address.getHostAddress(), true, port));
+        } catch (final UnknownHostException ignored) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Generate an {@code InetEndpoint} instance with the same port and the host resolved using
+     * the built-in DNS resolver to a numeric address without caching. If the host is already
+     * numeric, the existing instance is returned. Because this function may perform network I/O,
+     * it must not be called from the main thread.
      *
      * @return the resolved endpoint, or {@link Optional#empty()}
      */
     public Optional<InetEndpoint> getResolved() {
-        if (isResolved)
-            return Optional.of(this);
-        synchronized (lock) {
-            //TODO(zx2c4): Implement a real timeout mechanism using DNS TTL
-            if (Duration.between(lastResolution, Instant.now()).toMinutes() > 1) {
-                try {
-                    // Prefer v4 endpoints over v6 to work around DNS64 and IPv6 NAT issues.
-                    final InetAddress[] candidates = InetAddress.getAllByName(host);
-                    InetAddress address = candidates[0];
-                    for (final InetAddress candidate : candidates) {
-                        if (candidate instanceof Inet4Address) {
-                            address = candidate;
-                            break;
-                        }
-                    }
-                    resolved = new InetEndpoint(address.getHostAddress(), true, port);
-                    lastResolution = Instant.now();
-                } catch (final UnknownHostException e) {
-                    resolved = null;
-                }
-            }
-            return Optional.ofNullable(resolved);
-        }
+        return resolveFresh();
     }
 
     @Override

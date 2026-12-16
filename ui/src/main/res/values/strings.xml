@@ -260,4 +260,12 @@
     <string name="biometric_prompt_private_key_title">Authenticate to view private key</string>
     <string name="biometric_auth_error">Authentication failure</string>
     <string name="biometric_auth_error_reason">Authentication failure: %s</string>
+    <string name="resolved_endpoint">Resolved IP</string>
+    <string name="endpoint_dns_servers_title">Built-in DNS for domain endpoints</string>
+    <string name="endpoint_dns_servers_summary_default">Default: %s</string>
+    <string name="endpoint_dns_servers_dialog_message">Enter DNS server IP addresses separated by commas (e.g. 223.5.5.5, 119.29.29.29 or [2400:3200::1]:53). Queries these servers directly on every connection without using device DNS cache. Leave blank to restore defaults.</string>
+    <string name="endpoint_dns_servers_invalid">Invalid DNS server IP address: “%s”</string>
+    <string name="endpoint_prefer_ipv6_title">Prefer IPv6 for domain endpoints</string>
+    <string name="endpoint_prefer_ipv6_summary_off">Prefer IPv4 (A) and fall back to IPv6 (AAAA)</string>
+    <string name="endpoint_prefer_ipv6_summary_on">Prefer IPv6 (AAAA) and fall back to IPv4 (A)</string>
 </resources>

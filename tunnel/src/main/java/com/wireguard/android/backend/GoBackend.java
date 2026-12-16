@@ -16,6 +16,7 @@ import com.wireguard.android.backend.BackendException.Reason;
 import com.wireguard.android.backend.Tunnel.State;
 import com.wireguard.android.util.SharedLibraryLoader;
 import com.wireguard.config.Config;
+import com.wireguard.config.DirectDnsResolver;
 import com.wireguard.config.InetEndpoint;
 import com.wireguard.config.InetNetwork;
 import com.wireguard.config.Peer;
@@ -25,8 +26,11 @@ import com.wireguard.util.NonNullForAll;
 
 import java.net.InetAddress;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -45,6 +49,7 @@ public final class GoBackend implements Backend {
     @Nullable private static AlwaysOnCallback alwaysOnCallback;
     private static CompletableFuture<VpnService> vpnService = new CompletableFuture<>();
     private final Context context;
+    private final Map<Key, InetEndpoint> currentResolvedEndpoints = new ConcurrentHashMap<>();
     @Nullable private Config currentConfig;
     @Nullable private Tunnel currentTunnel;
     private int currentTunnelHandle = -1;
@@ -125,18 +130,25 @@ public final class GoBackend implements Backend {
         long rx = 0;
         long tx = 0;
         long latestHandshakeMSec = 0;
+        String endpoint = null;
         for (final String line : config.split("\\n")) {
             if (line.startsWith("public_key=")) {
                 if (key != null)
-                    stats.add(key, rx, tx, latestHandshakeMSec);
+                    stats.add(key, rx, tx, latestHandshakeMSec, resolveEndpointString(endpoint, currentResolvedEndpoints.get(key)));
                 rx = 0;
                 tx = 0;
                 latestHandshakeMSec = 0;
+                endpoint = null;
                 try {
                     key = Key.fromHex(line.substring(11));
                 } catch (final KeyFormatException ignored) {
                     key = null;
                 }
+            } else if (line.startsWith("endpoint=")) {
+                if (key == null)
+                    continue;
+                final String value = line.substring(9).trim();
+                endpoint = value.isEmpty() ? null : value;
             } else if (line.startsWith("rx_bytes=")) {
                 if (key == null)
                     continue;
@@ -172,8 +184,47 @@ public final class GoBackend implements Backend {
             }
         }
         if (key != null)
-            stats.add(key, rx, tx, latestHandshakeMSec);
+            stats.add(key, rx, tx, latestHandshakeMSec, resolveEndpointString(endpoint, currentResolvedEndpoints.get(key)));
         return stats;
+    }
+
+    @Nullable
+    private static String resolveEndpointString(@Nullable final String reportedEndpoint,
+                                                @Nullable final InetEndpoint fallbackEndpoint) {
+        if (reportedEndpoint != null && !reportedEndpoint.isEmpty())
+            return reportedEndpoint;
+        return fallbackEndpoint != null ? fallbackEndpoint.toString() : null;
+    }
+
+    static Map<Key, InetEndpoint> resolvePeerEndpoints(final Config config, final int retries, final String logTag)
+            throws BackendException, InterruptedException {
+        final Map<Key, InetEndpoint> resolvedEndpoints = new HashMap<>();
+        dnsRetry: for (int i = 0; i < retries; ++i) {
+            resolvedEndpoints.clear();
+            for (final Peer peer : config.getPeers()) {
+                final InetEndpoint ep = peer.getEndpoint().orElse(null);
+                if (ep == null)
+                    continue;
+                final InetEndpoint resolved = ep.resolveFresh().orElse(null);
+                if (resolved == null) {
+                    if (i < retries - 1) {
+                        Log.w(logTag, "DNS host \"" + ep.getHost() + "\" failed to resolve via built-in DNS [" +
+                                DirectDnsResolver.getDnsServersSummary() + "]; trying again");
+                        Thread.sleep(1000);
+                        continue dnsRetry;
+                    } else {
+                        throw new BackendException(Reason.DNS_RESOLUTION_FAILURE, ep.getHost());
+                    }
+                }
+                if (!ep.isResolved()) {
+                    Log.i(logTag, "Resolved peer endpoint \"" + ep + "\" -> \"" + resolved +
+                            "\" via built-in DNS [" + DirectDnsResolver.getDnsServersSummary() + ']');
+                }
+                resolvedEndpoints.put(peer.getPublicKey(), resolved);
+            }
+            break;
+        }
+        return resolvedEndpoints;
     }
 
     /**
@@ -272,26 +323,10 @@ public final class GoBackend implements Backend {
             }
 
 
-            dnsRetry: for (int i = 0; i < DNS_RESOLUTION_RETRIES; ++i) {
-                // Pre-resolve IPs so they're cached when building the userspace string
-                for (final Peer peer : config.getPeers()) {
-                    final InetEndpoint ep = peer.getEndpoint().orElse(null);
-                    if (ep == null)
-                        continue;
-                    if (ep.getResolved().orElse(null) == null) {
-                        if (i < DNS_RESOLUTION_RETRIES - 1) {
-                            Log.w(TAG, "DNS host \"" + ep.getHost() + "\" failed to resolve; trying again");
-                            Thread.sleep(1000);
-                            continue dnsRetry;
-                        } else
-                            throw new BackendException(Reason.DNS_RESOLUTION_FAILURE, ep.getHost());
-                    }
-                }
-                break;
-            }
+            final Map<Key, InetEndpoint> resolvedEndpoints = resolvePeerEndpoints(config, DNS_RESOLUTION_RETRIES, TAG);
 
             // Build config
-            final String goConfig = config.toWgUserspaceString();
+            final String goConfig = config.toWgUserspaceString(resolvedEndpoints);
 
             // Create the vpn tunnel with android API
             final VpnService.Builder builder = service.getBuilder();
@@ -345,6 +380,8 @@ public final class GoBackend implements Backend {
 
             currentTunnel = tunnel;
             currentConfig = config;
+            currentResolvedEndpoints.clear();
+            currentResolvedEndpoints.putAll(resolvedEndpoints);
 
             service.protect(wgGetSocketV4(currentTunnelHandle));
             service.protect(wgGetSocketV6(currentTunnelHandle));
@@ -357,6 +394,7 @@ public final class GoBackend implements Backend {
             currentTunnel = null;
             currentTunnelHandle = -1;
             currentConfig = null;
+            currentResolvedEndpoints.clear();
             wgTurnOff(handleToClose);
             try {
                 vpnService.get(0, TimeUnit.NANOSECONDS).stopSelf();
@@ -400,6 +438,7 @@ public final class GoBackend implements Backend {
                     owner.currentTunnel = null;
                     owner.currentTunnelHandle = -1;
                     owner.currentConfig = null;
+                    owner.currentResolvedEndpoints.clear();
                     tunnel.onStateChange(State.DOWN);
                 }
             }

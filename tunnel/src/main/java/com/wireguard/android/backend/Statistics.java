@@ -21,7 +21,11 @@ import androidx.annotation.Nullable;
  */
 @NonNullForAll
 public class Statistics {
-    public record PeerStats(long rxBytes, long txBytes, long latestHandshakeEpochMillis) { }
+    public record PeerStats(long rxBytes, long txBytes, long latestHandshakeEpochMillis, @Nullable String endpoint) {
+        public PeerStats(final long rxBytes, final long txBytes, final long latestHandshakeEpochMillis) {
+            this(rxBytes, txBytes, latestHandshakeEpochMillis, null);
+        }
+    }
     private final Map<Key, PeerStats> stats = new HashMap<>();
     private long lastTouched = SystemClock.elapsedRealtime();
 
@@ -40,7 +44,15 @@ public class Statistics {
      *                          referenced by the provided {@link Key}. The value is in epoch milliseconds.
      */
     void add(final Key key, final long rxBytes, final long txBytes, final long latestHandshake) {
-        stats.put(key, new PeerStats(rxBytes, txBytes, latestHandshake));
+        add(key, rxBytes, txBytes, latestHandshake, null);
+    }
+
+    /**
+     * Add a peer and its current stats (including resolved endpoint) to the internal map.
+     */
+    void add(final Key key, final long rxBytes, final long txBytes, final long latestHandshake,
+             @Nullable final String endpoint) {
+        stats.put(key, new PeerStats(rxBytes, txBytes, latestHandshake, endpoint));
         lastTouched = SystemClock.elapsedRealtime();
     }
 
